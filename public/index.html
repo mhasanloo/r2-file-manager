@@ -88,6 +88,18 @@
           el.appendChild(img);
           el.appendChild(label);
 
+          // download control
+          const controlsDiv = document.createElement('div');
+          controlsDiv.className = 'controls';
+          const downloadLink = document.createElement('a');
+          downloadLink.textContent = 'Download';
+          downloadLink.href = `/download/${encodeURIComponent(it.key)}`;
+          // prefer native download hint; server also sets Content-Disposition
+          downloadLink.setAttribute('download', it.key);
+          downloadLink.addEventListener('click', (e) => { e.stopPropagation(); });
+          controlsDiv.appendChild(downloadLink);
+          el.appendChild(controlsDiv);
+
           el.addEventListener('click', () => {
             if (selected.has(it.key)) { selected.delete(it.key); el.classList.remove('selected'); }
             else { selected.add(it.key); el.classList.add('selected'); }

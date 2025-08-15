@@ -5,6 +5,7 @@ const multer = require('multer');
 const { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectsCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const stream = require('stream');
+const path = require('path');
 
 const app = express();
 app.use(cors());
@@ -79,6 +80,42 @@ app.get('/signed/:key', async (req, res) => {
     const command = new GetObjectCommand({ Bucket: R2_BUCKET, Key: key });
     const url = await getSignedUrl(s3client, command, { expiresIn: 60 * 60 });
     res.json({ ok: true, url });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+// Stream object through the server so downloads work reliably (and avoid CORS issues)
+app.get('/download/*', async (req, res) => {
+  try {
+    const key = req.params[0];
+    const command = new GetObjectCommand({ Bucket: R2_BUCKET, Key: key });
+    const resp = await s3client.send(command);
+
+    const contentType = resp.ContentType || 'application/octet-stream';
+    const contentLength = resp.ContentLength;
+    const filename = path.basename(key);
+
+    res.setHeader('Content-Type', contentType);
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+    // Use Content-Disposition attachment so browsers download instead of navigating
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+
+    // resp.Body is a stream; pipe it to the response
+    const bodyStream = resp.Body;
+    if (bodyStream && typeof bodyStream.pipe === 'function') {
+      bodyStream.pipe(res);
+      bodyStream.on('error', (e) => {
+        console.error('Stream error:', e);
+        try { res.destroy(e); } catch (err) {}
+      });
+    } else {
+      // Fallback: collect and send
+      const chunks = [];
+      for await (const chunk of resp.Body) chunks.push(chunk);
+      res.end(Buffer.concat(chunks));
+    }
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: String(err) });
